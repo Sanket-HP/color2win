@@ -23,6 +23,6 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CLIENT_ORIGIN
-        value: https://color2win.vercel.app,http://localhost:5173
+        value: https://color2win.vercel.app,http://localhost:5173,https://localhost,http://localhost,capacitor://localhost
       - key: WELCOME_BONUS
         value: "0"
