@@ -5,3 +5,11 @@ build
 .env.local
 *.log
 .DS_Store
+
+client/android/app/build/
+
+client/android/.gradle/
+
+client/android/build/
+
+client/.env

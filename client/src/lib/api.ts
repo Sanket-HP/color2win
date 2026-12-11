@@ -1,13 +1,17 @@
 const TOKEN_STORAGE_KEY = 'color2win_jwt_token';
 
+const FALLBACK_BACKEND_URL = import.meta.env.DEV
+  ? 'http://localhost:4000'
+  : 'https://color2win-api.onrender.com';
+
 export const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || 'http://localhost:4000'
+  import.meta.env.VITE_API_URL || FALLBACK_BACKEND_URL
 ).replace(/\/+$/, '');
 
 export const SOCKET_BASE_URL = (
   import.meta.env.VITE_SOCKET_URL ||
   import.meta.env.VITE_API_URL ||
-  'http://localhost:4000'
+  FALLBACK_BACKEND_URL
 ).replace(/\/+$/, '');
 
 export class ApiError extends Error {
@@ -45,10 +49,20 @@ export async function apiRequest<T>(
   }
 
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
-  const response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
-    ...options,
-    headers,
-  });
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${normalizedPath}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new ApiError(
+      0,
+      'Unable to reach server. Please check your internet connection and try again.',
+      'NETWORK_ERROR',
+    );
+  }
 
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {

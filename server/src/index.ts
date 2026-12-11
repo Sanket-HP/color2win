@@ -19,6 +19,7 @@ async function bootstrap(): Promise<void> {
   await runMigrations();
 
   const app = express();
+  app.set('trust proxy', 1);
   const httpServer = http.createServer(app);
 
   const corsOrigin: cors.CorsOptions['origin'] = (origin, callback) => {

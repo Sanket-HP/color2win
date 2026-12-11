@@ -110,7 +110,7 @@ function MainShell() {
       {/* Bottom Navigation Bar for the 3 Main Authenticated Screens */}
       <nav
         aria-label="Bottom Navigation"
-        className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-zinc-800/90 bg-zinc-950/95 px-4 pb-2 pt-2 backdrop-blur-lg"
+        className="fixed bottom-0 left-1/2 z-30 w-full max-w-[480px] -translate-x-1/2 border-t border-zinc-800/90 bg-zinc-950/95 px-4 pb-[calc(0.5rem+env(safe-area-inset-bottom))] pt-2 backdrop-blur-lg"
       >
         <div className="grid grid-cols-3 gap-2">
           {navItems.map(({ id, label, Icon }) => {

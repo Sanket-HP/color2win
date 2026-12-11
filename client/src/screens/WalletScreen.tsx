@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { AppLogo } from '../components/AppLogo';
 import { useApp } from '../context/AppContext';
 import { formatINR, QUICK_DEPOSIT_AMOUNTS } from '../lib/gameConstants';
 import type { WalletTransactionRecord } from '../types';
@@ -126,13 +127,18 @@ export function WalletScreen() {
       </header>
 
       {/* Balance Card */}
-      <section className="rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-zinc-900 via-zinc-900 to-emerald-950/30 p-5 shadow-xl">
-        <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
-          Total Available Balance
-        </p>
-        <p className="font-mono-num mt-1 text-3xl font-extrabold tracking-tight text-white">
-          {formatINR(user.balance)}
-        </p>
+      <section className="relative overflow-hidden rounded-3xl border border-emerald-500/25 bg-gradient-to-br from-zinc-900 via-zinc-900 to-emerald-950/30 p-5 shadow-xl">
+        <div className="flex items-start justify-between">
+          <div>
+            <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+              Color2Win Wallet • Available
+            </p>
+            <p className="font-mono-num mt-1 text-3xl font-extrabold tracking-tight text-white">
+              {formatINR(user.balance)}
+            </p>
+          </div>
+          <AppLogo size="sm" className="opacity-90" />
+        </div>
 
         <div className="mt-4 grid grid-cols-2 gap-3 border-t border-zinc-800/80 pt-3.5">
           <div>
@@ -362,11 +368,12 @@ export function WalletScreen() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mb-4 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              <div className="flex items-center gap-2.5">
+                <AppLogo size="sm" />
                 <div>
-                  <h3 className="text-base font-bold text-white">
+                  <h3 className="flex items-center gap-1.5 text-base font-bold text-white">
                     Simulated UPI Checkout
+                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
                   </h3>
                   <p className="text-[11px] text-zinc-400">
                     Test Payment Gateway • Atomic Credit

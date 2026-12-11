@@ -14,6 +14,7 @@ import {
   setStoredToken,
   SOCKET_BASE_URL,
 } from '../lib/api';
+import { signOutFirebase } from '../lib/firebaseAuth';
 import { soundFx } from '../lib/sound';
 import type {
   AppScreen,
@@ -286,6 +287,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    void signOutFirebase();
     setStoredToken(null);
     setToken(null);
     setUser(null);

@@ -6,6 +6,8 @@
     background-color: #09090b;
     color: #f4f4f5;
     overscroll-behavior-y: contain;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
   }
 
   .font-mono-num {

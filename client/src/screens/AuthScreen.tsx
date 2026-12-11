@@ -4,9 +4,9 @@ import {
   Loader2,
   ShieldCheck,
   Smartphone,
-  Sparkles,
 } from 'lucide-react';
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -14,16 +14,21 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react';
+import { AppLogo } from '../components/AppLogo';
 import { useApp } from '../context/AppContext';
 import { apiRequest } from '../lib/api';
+import { confirmPhoneOtp, sendPhoneOtp } from '../lib/firebaseAuth';
+import { formatMobileDisplay } from '../lib/gameConstants';
 import type { UserProfile } from '../types';
+
+const RESEND_COOLDOWN_SECONDS = 30;
 
 export function AuthScreen() {
   const { completeAuth } = useApp();
 
   const [step, setStep] = useState<'mobile' | 'otp'>('mobile');
   const [mobileDigits, setMobileDigits] = useState('');
-  const [normalizedMobile, setNormalizedMobile] = useState('');
+  const [verificationId, setVerificationId] = useState('');
   const [otpDigits, setOtpDigits] = useState<string[]>([
     '',
     '',
@@ -33,11 +38,19 @@ export function AuthScreen() {
     '',
   ]);
   const [resendTimer, setResendTimer] = useState(0);
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const otpInputsRef = useRef<Array<HTMLInputElement | null>>([]);
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (resendTimer <= 0) return;
@@ -46,6 +59,17 @@ export function AuthScreen() {
     }, 1000);
     return () => window.clearInterval(id);
   }, [resendTimer]);
+
+  useEffect(() => {
+    if (!loading) {
+      setWakingServer(false);
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setWakingServer(true);
+    }, 3000);
+    return () => window.clearTimeout(id);
+  }, [loading]);
 
   useEffect(() => {
     if (step === 'otp') {
@@ -57,7 +81,22 @@ export function AuthScreen() {
 
   const isValidMobile = /^[6-9]\d{9}$/.test(mobileDigits);
 
-  const handleSendOtp = async (e?: FormEvent) => {
+  const exchangeFirebaseToken = useCallback(
+    async (idToken: string) => {
+      const res = await apiRequest<{
+        token: string;
+        user: UserProfile;
+        isNewUser: boolean;
+      }>('/api/auth/firebase-login', {
+        method: 'POST',
+        body: JSON.stringify({ idToken }),
+      });
+      completeAuth(res.token, res.user);
+    },
+    [completeAuth],
+  );
+
+  const handleSendOtp = async (e?: FormEvent, isResend = false) => {
     e?.preventDefault();
     setError(null);
 
@@ -68,25 +107,53 @@ export function AuthScreen() {
 
     setLoading(true);
     try {
-      const res = await apiRequest<{
-        mobileNumber: string;
-        expiresInSeconds: number;
-        resendCooldownSeconds: number;
-        devOtp?: string;
-      }>('/api/auth/send-otp', {
-        method: 'POST',
-        body: JSON.stringify({ mobileNumber: mobileDigits }),
+      const result = await sendPhoneOtp(mobileDigits, {
+        resend: isResend,
+        onAutoVerified: async (idToken) => {
+          if (!isMountedRef.current) return;
+          setLoading(true);
+          try {
+            await exchangeFirebaseToken(idToken);
+          } catch (err) {
+            if (isMountedRef.current) {
+              setError(
+                err instanceof Error
+                  ? err.message
+                  : 'Failed to complete verification.',
+              );
+            }
+          } finally {
+            if (isMountedRef.current) {
+              setLoading(false);
+            }
+          }
+        },
+        onAutoVerifyError: (message) => {
+          if (isMountedRef.current) {
+            setError(message);
+          }
+        },
       });
 
-      setNormalizedMobile(res.mobileNumber);
-      setResendTimer(res.resendCooldownSeconds);
-      setDevOtpHint(res.devOtp ?? null);
+      if (result.status === 'auto_verified') {
+        await exchangeFirebaseToken(result.idToken);
+        return;
+      }
+
+      setVerificationId(result.verificationId);
+      setResendTimer(RESEND_COOLDOWN_SECONDS);
       setOtpDigits(['', '', '', '', '', '']);
       setStep('otp');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not send OTP.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not send SMS verification code.',
+      );
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -95,28 +162,22 @@ export function AuthScreen() {
     setError(null);
     const code = forcedCode ?? otpDigits.join('');
     if (!/^\d{6}$/.test(code)) {
-      setError('Enter the 6-digit OTP.');
+      setError('Enter the 6-digit SMS code.');
       return;
     }
 
     setLoading(true);
     try {
-      const res = await apiRequest<{
-        token: string;
-        user: UserProfile;
-        isNewUser: boolean;
-      }>('/api/auth/verify-otp', {
-        method: 'POST',
-        body: JSON.stringify({
-          mobileNumber: normalizedMobile || mobileDigits,
-          otp: code,
-        }),
-      });
-      completeAuth(res.token, res.user);
+      const idToken = await confirmPhoneOtp(verificationId, code);
+      await exchangeFirebaseToken(idToken);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'OTP verification failed.');
+      setError(
+        err instanceof Error ? err.message : 'OTP verification failed.',
+      );
     } finally {
-      setLoading(false);
+      if (isMountedRef.current) {
+        setLoading(false);
+      }
     }
   };
 
@@ -172,32 +233,15 @@ export function AuthScreen() {
     otpInputsRef.current[focusIdx]?.focus();
   };
 
-  const fillDevOtp = () => {
-    if (!devOtpHint) return;
-    setOtpDigits(devOtpHint.split('').slice(0, 6));
-    setError(null);
-  };
-
   return (
     <div className="flex min-h-dvh flex-col justify-between px-5 py-8">
+      {/* Hidden reCAPTCHA container for Firebase Web SDK fallback */}
+      <div id="recaptcha-container" className="hidden" />
+
       {/* Brand Header */}
       <div className="pt-4">
-        <div className="mb-6 flex items-center gap-3">
-          <div className="relative flex h-12 w-12 items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900 shadow-[0_0_25px_-5px_rgba(16,185,129,0.5)]">
-            <div className="grid grid-cols-3 gap-0.5">
-              <span className="h-3.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10b981]" />
-              <span className="h-3.5 w-1.5 rounded-full bg-fuchsia-400 shadow-[0_0_8px_#d946ef]" />
-              <span className="h-3.5 w-1.5 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e]" />
-            </div>
-          </div>
-          <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-white">
-              Color<span className="text-emerald-400">2</span>Win
-            </h1>
-            <p className="text-xs text-zinc-400">
-              60s Live Predictions • Rank Multipliers
-            </p>
-          </div>
+        <div className="mb-6 flex justify-center">
+          <AppLogo size="lg" showText subtitle="Predict • Rank • Win" />
         </div>
 
         {/* Feature Pill Strip */}
@@ -219,14 +263,14 @@ export function AuthScreen() {
         {/* Unified Auth Card */}
         <div className="rounded-3xl border border-zinc-800 bg-zinc-900/80 p-5 shadow-2xl backdrop-blur">
           {step === 'mobile' ? (
-            <form onSubmit={handleSendOtp} className="space-y-4">
+            <form onSubmit={(e) => void handleSendOtp(e, false)} className="space-y-4">
               <div>
                 <h2 className="text-lg font-bold text-white">
                   Continue with Mobile
                 </h2>
                 <p className="mt-1 text-xs text-zinc-400">
-                  Instant OTP login or automatic account creation — no password
-                  needed.
+                  Instant SMS verification or automatic account creation — no
+                  password needed.
                 </p>
               </div>
 
@@ -274,7 +318,8 @@ export function AuthScreen() {
               >
                 {loading ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Sending OTP...
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {wakingServer ? 'Connecting to server...' : 'Sending OTP...'}
                   </>
                 ) : (
                   'Send OTP'
@@ -295,15 +340,17 @@ export function AuthScreen() {
                   <ArrowLeft className="h-3.5 w-3.5" /> Change Number
                 </button>
                 <span className="font-mono-num text-xs font-semibold text-emerald-400">
-                  {normalizedMobile}
+                  {formatMobileDisplay(mobileDigits)}
                 </span>
               </div>
 
               <div>
                 <h2 className="text-lg font-bold text-white">Enter 6-Digit OTP</h2>
                 <p className="mt-1 text-xs text-zinc-400">
-                  Sent to your mobile number (check server console in local
-                  dev).
+                  Enter the 6-digit SMS code sent to{' '}
+                  <span className="font-mono-num font-medium text-zinc-200">
+                    {formatMobileDisplay(mobileDigits)}
+                  </span>
                 </p>
               </div>
 
@@ -317,6 +364,7 @@ export function AuthScreen() {
                     }}
                     type="text"
                     inputMode="numeric"
+                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
                     maxLength={6}
                     value={digit}
                     onChange={(e) => handleOtpChange(idx, e.target.value)}
@@ -327,23 +375,6 @@ export function AuthScreen() {
                   />
                 ))}
               </div>
-
-              {devOtpHint && (
-                <button
-                  type="button"
-                  onClick={fillDevOtp}
-                  className="flex w-full items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300 transition hover:bg-emerald-500/15"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Local Dev OTP:{' '}
-                    <strong className="font-mono-num text-white">
-                      {devOtpHint}
-                    </strong>
-                  </span>
-                  <span className="font-semibold underline">Tap to Fill</span>
-                </button>
-              )}
 
               {error && (
                 <p className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
@@ -358,7 +389,8 @@ export function AuthScreen() {
               >
                 {loading ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" /> Verifying...
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    {wakingServer ? 'Connecting to server...' : 'Verifying...'}
                   </>
                 ) : (
                   <>
@@ -376,7 +408,7 @@ export function AuthScreen() {
                   <button
                     type="button"
                     disabled={loading}
-                    onClick={() => void handleSendOtp()}
+                    onClick={() => void handleSendOtp(undefined, true)}
                     className="font-semibold text-emerald-400 hover:text-emerald-300"
                   >
                     Resend OTP

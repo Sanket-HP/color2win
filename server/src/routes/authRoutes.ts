@@ -1,32 +1,32 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { sendOtp, verifyOtpAndAuthenticate } from '../services/authService.js';
+import { AppError } from '../errors.js';
+import { SlidingWindowLimiter } from '../middleware/rateLimit.js';
+import { authenticateWithFirebaseIdToken } from '../services/authService.js';
 
 export const authRouter = Router();
 
-const sendOtpSchema = z.object({
-  mobileNumber: z.string().min(10).max(20),
+const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+const firebaseLoginLimiter = new SlidingWindowLimiter(FIFTEEN_MINUTES_MS, 25);
+
+const firebaseLoginSchema = z.object({
+  idToken: z.string().min(20, 'Valid Firebase ID token is required'),
 });
 
-const verifyOtpSchema = z.object({
-  mobileNumber: z.string().min(10).max(20),
-  otp: z.string().regex(/^\d{6}$/, 'OTP must be 6 digits'),
-});
-
-authRouter.post('/send-otp', async (req, res, next) => {
+authRouter.post('/firebase-login', async (req, res, next) => {
   try {
-    const { mobileNumber } = sendOtpSchema.parse(req.body);
-    const result = await sendOtp(mobileNumber);
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-});
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const ipCheck = firebaseLoginLimiter.consume(clientIp);
+    if (!ipCheck.allowed) {
+      throw new AppError(
+        429,
+        'RATE_LIMITED',
+        `Too many login attempts. Please try again in ${ipCheck.retryAfterSec}s.`,
+      );
+    }
 
-authRouter.post('/verify-otp', async (req, res, next) => {
-  try {
-    const { mobileNumber, otp } = verifyOtpSchema.parse(req.body);
-    const result = await verifyOtpAndAuthenticate(mobileNumber, otp);
+    const { idToken } = firebaseLoginSchema.parse(req.body);
+    const result = await authenticateWithFirebaseIdToken(idToken);
     res.json(result);
   } catch (err) {
     next(err);

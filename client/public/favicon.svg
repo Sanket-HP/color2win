@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" fill="none">
+  <rect x="16" y="16" width="480" height="480" rx="116" fill="#0B0F19" />
+  <rect x="20" y="20" width="472" height="472" rx="112" stroke="#FFFFFF" stroke-opacity="0.14" stroke-width="4" />
+
+  <!-- Top-Left Emerald -->
+  <path
+    d="M 96 322 A 172 172 0 0 1 232 86 L 244 166 A 92 92 0 0 0 170 292 Z"
+    fill="#10B981"
+  />
+  <!-- Top-Right Violet -->
+  <path
+    d="M 280 86 A 172 172 0 0 1 416 322 L 342 292 A 92 92 0 0 0 268 166 Z"
+    fill="#8B5CF6"
+  />
+  <!-- Bottom Crimson Red -->
+  <path
+    d="M 394 362 A 172 172 0 0 1 118 362 L 180 314 A 92 92 0 0 0 332 314 Z"
+    fill="#EF4444"
+  />
+
+  <!-- High-Contrast Center Core & "2" -->
+  <circle cx="256" cy="256" r="78" fill="#0B0F19" />
+  <path
+    d="M 226 231 C 226 212 240 200 257 200 C 276 200 289 211 289 229 C 289 243 280 253 264 265 L 244 281 L 290 281 L 290 301 L 220 301 L 220 284 L 253 257 C 264 247 269 240 269 231 C 269 223 263 218 256 218 C 248 218 244 223 244 231 Z"
+    fill="#FFFFFF"
+  />
+  <path
+    d="M 256 60 L 262 79 L 281 85 L 262 91 L 256 110 L 250 91 L 231 85 L 250 79 Z"
+    fill="#FBBF24"
+  />
+</svg>

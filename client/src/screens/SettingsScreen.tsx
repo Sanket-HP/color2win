@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useState } from 'react';
+import { AppLogo } from '../components/AppLogo';
 import { RankBadge } from '../components/RankBadge';
 import { useApp } from '../context/AppContext';
 import { formatMobileDisplay, getNextRankProgress } from '../lib/gameConstants';
@@ -234,6 +235,15 @@ export function SettingsScreen() {
         <LogOut className="h-4 w-4" />
         Logout
       </button>
+
+      {/* App Info Footer Card */}
+      <section className="flex items-center justify-center rounded-3xl border border-zinc-800/80 bg-zinc-900/50 p-4">
+        <AppLogo
+          size="md"
+          showText
+          subtitle="v1.0.0 • Provably Fair Gaming"
+        />
+      </section>
 
       {/* Info Modals */}
       {infoModal && (

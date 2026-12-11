@@ -12,6 +12,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useState } from 'react';
+import { AppLogo } from '../components/AppLogo';
 import { BetBottomSheet } from '../components/BetBottomSheet';
 import { RankBadge } from '../components/RankBadge';
 import { VerifySeedModal } from '../components/VerifySeedModal';
@@ -69,28 +70,15 @@ export function GameScreen() {
     <div className="space-y-4 pb-24">
       {/* Top Header */}
       <header className="sticky top-0 z-20 -mx-4 flex items-center justify-between border-b border-zinc-800/80 bg-zinc-950/90 px-4 py-3 backdrop-blur-md">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900">
-            <div className="grid grid-cols-3 gap-0.5">
-              <span className="h-2.5 w-1 rounded-full bg-emerald-400" />
-              <span className="h-2.5 w-1 rounded-full bg-fuchsia-400" />
-              <span className="h-2.5 w-1 rounded-full bg-rose-500" />
-            </div>
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-base font-extrabold tracking-tight text-white">
-                Color<span className="text-emerald-400">2</span>Win
-              </span>
-              {socketConnected ? (
-                <Wifi className="h-3 w-3 text-emerald-400" aria-label="Live" />
-              ) : (
-                <WifiOff className="h-3 w-3 text-amber-400" aria-label="Reconnecting" />
-              )}
-            </div>
-            <div className="mt-0.5">
-              <RankBadge rank={user.rankTier} compact />
-            </div>
+        <div className="flex items-center gap-2.5">
+          <AppLogo size="sm" showText />
+          <div className="flex items-center gap-1.5">
+            <RankBadge rank={user.rankTier} compact />
+            {socketConnected ? (
+              <Wifi className="h-3 w-3 text-emerald-400" aria-label="Live" />
+            ) : (
+              <WifiOff className="h-3 w-3 text-amber-400" aria-label="Reconnecting" />
+            )}
           </div>
         </div>
 
