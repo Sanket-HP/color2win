@@ -26,3 +26,19 @@ services:
         value: https://color2win.vercel.app,http://localhost:5173,https://localhost,http://localhost,capacitor://localhost
       - key: WELCOME_BONUS
         value: "0"
+      - key: SMS_PROVIDER
+        value: fast2sms
+      - key: FAST2SMS_API_KEY
+        sync: false
+      - key: FAST2SMS_OTP_ID
+        sync: false
+      - key: MSG91_AUTH_KEY
+        sync: false
+      - key: MSG91_TEMPLATE_ID
+        sync: false
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM_NUMBER
+        sync: false
