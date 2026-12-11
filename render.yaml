@@ -1,0 +1,28 @@
+databases:
+  - name: color2win-db
+    plan: free
+    databaseName: color2win
+    user: color2win
+
+services:
+  - type: web
+    name: color2win-api
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: color2win-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLIENT_ORIGIN
+        value: https://color2win.vercel.app,http://localhost:5173
+      - key: WELCOME_BONUS
+        value: "0"
