@@ -3,6 +3,15 @@ import { getApp, getApps, initializeApp } from 'firebase/app';
 import { getAuth, RecaptchaVerifier } from 'firebase/auth';
 
 let recaptchaVerifierInstance: RecaptchaVerifier | null = null;
+let activeListeners: PluginListenerHandle[] = [];
+
+const PHONE_SEND_TIMEOUT_MS = 20_000;
+
+async function clearActiveListeners(): Promise<void> {
+  const handles = activeListeners;
+  activeListeners = [];
+  await Promise.all(handles.map((h) => h.remove().catch(() => undefined)));
+}
 
 function getWebFirebaseConfig() {
   const measurementId = import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || '';
@@ -76,6 +85,8 @@ export async function sendPhoneOtp(
     throw new Error('Enter a valid 10-digit Indian mobile number.');
   }
 
+  await clearActiveListeners();
+
   const FirebaseAuthentication = await getFirebaseAuthPlugin();
   const phoneNumber = `+91${cleanTenDigits}`;
   const recaptchaVerifier = Capacitor.isNativePlatform()
@@ -84,108 +95,147 @@ export async function sendPhoneOtp(
 
   let capturedVerificationId = '';
   let settled = false;
-  const handles: PluginListenerHandle[] = [];
 
-  const cleanup = async () => {
-    await Promise.all(handles.map((h) => h.remove().catch(() => undefined)));
-  };
-
-  return new Promise<SendPhoneOtpResult>((resolve, reject) => {
-    const setupAndSend = async () => {
-      try {
-        const sentHandle = await FirebaseAuthentication.addListener(
-          'phoneCodeSent',
-          (event) => {
-            capturedVerificationId = event.verificationId;
-            if (!settled) {
-              settled = true;
-              resolve({
-                status: 'code_sent',
-                verificationId: event.verificationId,
-              });
-            }
-          },
-        );
-        handles.push(sentHandle);
-
-        const completedHandle = await FirebaseAuthentication.addListener(
-          'phoneVerificationCompleted',
-          async (event) => {
-            try {
-              if (!event.user && event.verificationCode && capturedVerificationId) {
-                await FirebaseAuthentication.confirmVerificationCode({
-                  verificationId: capturedVerificationId,
-                  verificationCode: event.verificationCode,
-                });
-              }
-
-              const { token } = await FirebaseAuthentication.getIdToken({
-                forceRefresh: true,
-              });
-              if (!token) {
-                throw new Error('Could not retrieve verification token.');
-              }
-
-              await cleanup();
+  const verificationPromise = new Promise<SendPhoneOtpResult>(
+    (resolve, reject) => {
+      const start = async () => {
+        try {
+          // 1. Register all listeners BEFORE invoking signInWithPhoneNumber
+          const sentHandle = await FirebaseAuthentication.addListener(
+            'phoneCodeSent',
+            (event) => {
+              capturedVerificationId = event.verificationId;
               if (!settled) {
                 settled = true;
-                resolve({ status: 'auto_verified', idToken: token });
-              } else {
-                options?.onAutoVerified?.(token);
+                // Resolve immediately so the OTP screen opens in 1-2s;
+                // keep phoneVerificationCompleted active in background.
+                resolve({
+                  status: 'code_sent',
+                  verificationId: event.verificationId,
+                });
               }
-            } catch (err) {
-              await cleanup();
+            },
+          );
+          activeListeners.push(sentHandle);
+
+          const completedHandle = await FirebaseAuthentication.addListener(
+            'phoneVerificationCompleted',
+            async (event) => {
+              try {
+                if (
+                  !event.user &&
+                  event.verificationCode &&
+                  capturedVerificationId
+                ) {
+                  await FirebaseAuthentication.confirmVerificationCode({
+                    verificationId: capturedVerificationId,
+                    verificationCode: event.verificationCode,
+                  });
+                }
+
+                const { token } = await FirebaseAuthentication.getIdToken({
+                  forceRefresh: true,
+                });
+                if (!token) {
+                  throw new Error('Could not retrieve verification token.');
+                }
+
+                await clearActiveListeners();
+                if (!settled) {
+                  settled = true;
+                  resolve({ status: 'auto_verified', idToken: token });
+                } else {
+                  options?.onAutoVerified?.(token);
+                }
+              } catch (err) {
+                await clearActiveListeners();
+                const message =
+                  err instanceof Error
+                    ? err.message
+                    : 'Automatic phone verification failed.';
+                if (!settled) {
+                  settled = true;
+                  reject(new Error(message));
+                } else {
+                  options?.onAutoVerifyError?.(message);
+                }
+              }
+            },
+          );
+          activeListeners.push(completedHandle);
+
+          const failedHandle = await FirebaseAuthentication.addListener(
+            'phoneVerificationFailed',
+            async (event) => {
+              await clearActiveListeners();
               const message =
-                err instanceof Error
-                  ? err.message
-                  : 'Automatic phone verification failed.';
+                event.message || 'Failed to send SMS OTP. Please try again.';
               if (!settled) {
                 settled = true;
                 reject(new Error(message));
               } else {
                 options?.onAutoVerifyError?.(message);
               }
-            }
-          },
-        );
-        handles.push(completedHandle);
+            },
+          );
+          activeListeners.push(failedHandle);
 
-        const failedHandle = await FirebaseAuthentication.addListener(
-          'phoneVerificationFailed',
-          async (event) => {
-            await cleanup();
-            const message =
-              event.message || 'Failed to send SMS OTP. Please try again.';
+          // 2. Fire signInWithPhoneNumber without blocking on auto-retrieval timeout
+          void FirebaseAuthentication.signInWithPhoneNumber({
+            phoneNumber,
+            timeout: 30,
+            ...(recaptchaVerifier ? { recaptchaVerifier } : {}),
+            ...(options?.resend ? { resendCode: true } : {}),
+          }).catch(async (err) => {
             if (!settled) {
               settled = true;
-              reject(new Error(message));
-            } else {
-              options?.onAutoVerifyError?.(message);
+              await clearActiveListeners();
+              reject(
+                err instanceof Error
+                  ? err
+                  : new Error('Failed to start phone verification.'),
+              );
             }
-          },
-        );
-        handles.push(failedHandle);
-
-        await FirebaseAuthentication.signInWithPhoneNumber({
-          phoneNumber,
-          ...(recaptchaVerifier ? { recaptchaVerifier } : {}),
-          ...(options?.resend ? { resendCode: true } : {}),
-        });
-      } catch (err) {
-        await cleanup();
-        if (!settled) {
-          settled = true;
-          reject(
-            err instanceof Error
-              ? err
-              : new Error('Failed to start phone verification.'),
-          );
+          });
+        } catch (err) {
+          if (!settled) {
+            settled = true;
+            await clearActiveListeners();
+            reject(
+              err instanceof Error
+                ? err
+                : new Error('Failed to start phone verification.'),
+            );
+          }
         }
-      }
-    };
+      };
 
-    void setupAndSend();
+      void start();
+    },
+  );
+
+  let timeoutId: number | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timeoutId = window.setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        void clearActiveListeners();
+        reject(
+          new Error(
+            'Verification timed out. Check internet connection and try again.',
+          ),
+        );
+      }
+    }, PHONE_SEND_TIMEOUT_MS);
   });
+
+  try {
+    return await Promise.race([verificationPromise, timeoutPromise]);
+  } finally {
+    if (timeoutId !== undefined) {
+      window.clearTimeout(timeoutId);
+    }
+  }
 }
 
 export async function confirmPhoneOtp(
@@ -200,6 +250,7 @@ export async function confirmPhoneOtp(
     throw new Error('Enter the 6-digit SMS code.');
   }
 
+  await clearActiveListeners();
   const FirebaseAuthentication = await getFirebaseAuthPlugin();
   await FirebaseAuthentication.confirmVerificationCode({
     verificationId,
@@ -218,6 +269,7 @@ export async function confirmPhoneOtp(
 
 export async function signOutFirebase(): Promise<void> {
   try {
+    await clearActiveListeners();
     if (!Capacitor.isNativePlatform()) {
       const cfg = getWebFirebaseConfig();
       if (!cfg.apiKey) return;

@@ -21,6 +21,12 @@ import { confirmPhoneOtp, sendPhoneOtp } from '../lib/firebaseAuth';
 import { formatMobileDisplay } from '../lib/gameConstants';
 import type { UserProfile } from '../types';
 
+type AuthProgressStage =
+  | 'idle'
+  | 'verifying_device'
+  | 'verifying_otp'
+  | 'waking_server';
+
 const RESEND_COOLDOWN_SECONDS = 30;
 
 export function AuthScreen() {
@@ -39,7 +45,7 @@ export function AuthScreen() {
   ]);
   const [resendTimer, setResendTimer] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [wakingServer, setWakingServer] = useState(false);
+  const [progressStage, setProgressStage] = useState<AuthProgressStage>('idle');
   const [error, setError] = useState<string | null>(null);
 
   const otpInputsRef = useRef<Array<HTMLInputElement | null>>([]);
@@ -61,17 +67,6 @@ export function AuthScreen() {
   }, [resendTimer]);
 
   useEffect(() => {
-    if (!loading) {
-      setWakingServer(false);
-      return;
-    }
-    const id = window.setTimeout(() => {
-      setWakingServer(true);
-    }, 3000);
-    return () => window.clearTimeout(id);
-  }, [loading]);
-
-  useEffect(() => {
     if (step === 'otp') {
       window.setTimeout(() => {
         otpInputsRef.current[0]?.focus();
@@ -83,15 +78,25 @@ export function AuthScreen() {
 
   const exchangeFirebaseToken = useCallback(
     async (idToken: string) => {
-      const res = await apiRequest<{
-        token: string;
-        user: UserProfile;
-        isNewUser: boolean;
-      }>('/api/auth/firebase-login', {
-        method: 'POST',
-        body: JSON.stringify({ idToken }),
-      });
-      completeAuth(res.token, res.user);
+      const wakeTimer = window.setTimeout(() => {
+        if (isMountedRef.current) {
+          setProgressStage('waking_server');
+        }
+      }, 3000);
+
+      try {
+        const res = await apiRequest<{
+          token: string;
+          user: UserProfile;
+          isNewUser: boolean;
+        }>('/api/auth/firebase-login', {
+          method: 'POST',
+          body: JSON.stringify({ idToken }),
+        });
+        completeAuth(res.token, res.user);
+      } finally {
+        window.clearTimeout(wakeTimer);
+      }
     },
     [completeAuth],
   );
@@ -106,12 +111,14 @@ export function AuthScreen() {
     }
 
     setLoading(true);
+    setProgressStage('verifying_device');
     try {
       const result = await sendPhoneOtp(mobileDigits, {
         resend: isResend,
         onAutoVerified: async (idToken) => {
           if (!isMountedRef.current) return;
           setLoading(true);
+          setProgressStage('verifying_otp');
           try {
             await exchangeFirebaseToken(idToken);
           } catch (err) {
@@ -125,6 +132,7 @@ export function AuthScreen() {
           } finally {
             if (isMountedRef.current) {
               setLoading(false);
+              setProgressStage('idle');
             }
           }
         },
@@ -136,6 +144,7 @@ export function AuthScreen() {
       });
 
       if (result.status === 'auto_verified') {
+        setProgressStage('verifying_otp');
         await exchangeFirebaseToken(result.idToken);
         return;
       }
@@ -153,6 +162,7 @@ export function AuthScreen() {
     } finally {
       if (isMountedRef.current) {
         setLoading(false);
+        setProgressStage('idle');
       }
     }
   };
@@ -167,6 +177,7 @@ export function AuthScreen() {
     }
 
     setLoading(true);
+    setProgressStage('verifying_otp');
     try {
       const idToken = await confirmPhoneOtp(verificationId, code);
       await exchangeFirebaseToken(idToken);
@@ -177,6 +188,7 @@ export function AuthScreen() {
     } finally {
       if (isMountedRef.current) {
         setLoading(false);
+        setProgressStage('idle');
       }
     }
   };
@@ -319,12 +331,24 @@ export function AuthScreen() {
                 {loading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    {wakingServer ? 'Connecting to server...' : 'Sending OTP...'}
+                    {progressStage === 'waking_server'
+                      ? 'Waking game server...'
+                      : progressStage === 'verifying_otp'
+                        ? 'Signing in...'
+                        : 'Verifying device...'}
                   </>
                 ) : (
                   'Send OTP'
                 )}
               </button>
+
+              {loading && (
+                <p className="text-center text-[11px] text-zinc-400">
+                  {progressStage === 'waking_server'
+                    ? 'Waking game server...'
+                    : 'Verifying device...'}
+                </p>
+              )}
             </form>
           ) : (
             <form onSubmit={(e) => void handleVerifyOtp(e)} className="space-y-4">
@@ -390,7 +414,9 @@ export function AuthScreen() {
                 {loading ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    {wakingServer ? 'Connecting to server...' : 'Verifying...'}
+                    {progressStage === 'waking_server'
+                      ? 'Waking game server...'
+                      : 'Verifying...'}
                   </>
                 ) : (
                   <>
@@ -398,6 +424,14 @@ export function AuthScreen() {
                   </>
                 )}
               </button>
+
+              {loading && (
+                <p className="text-center text-[11px] text-zinc-400">
+                  {progressStage === 'waking_server'
+                    ? 'Waking game server...'
+                    : 'Verifying SMS code...'}
+                </p>
+              )}
 
               <div className="flex items-center justify-center pt-1 text-xs">
                 {resendTimer > 0 ? (

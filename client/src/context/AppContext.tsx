@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import {
+  API_BASE_URL,
   apiRequest,
   getStoredToken,
   setStoredToken,
@@ -110,6 +111,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setHistory(gameRes.history);
     setLeaderboard(gameRes.leaderboard);
     setTransactions(walletRes.transactions);
+  }, []);
+
+  // Pre-warm Render backend silently on app open
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/health`).catch(() => {});
   }, []);
 
   // Restore session on mount
